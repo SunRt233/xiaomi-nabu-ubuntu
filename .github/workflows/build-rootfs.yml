@@ -161,7 +161,22 @@ jobs:
           apt update
           apt install -y bash-completion sudo ssh nano micro curl alsa-ucm-conf dracut
           apt install -y rmtfs protection-domain-mapper tqftpserv qrtr-tools
-          apt install -y systemd-boot-efi systemd-ukify 
+          apt install -y systemd-boot-efi systemd-ukify
+          # Debian uses firmware-* packages instead of Ubuntu's linux-firmware metapackage;
+          # provide a virtual linux-firmware package so xiaomi-nabu-firmware satisfies APT deps.
+          mkdir -p /tmp/linux-firmware-compat/DEBIAN
+          cat <<FW_EOF > /tmp/linux-firmware-compat/DEBIAN/control
+          Package: linux-firmware
+          Version: 2026.12.25-debian-compat
+          Section: misc
+          Priority: optional
+          Architecture: all
+          Maintainer: SunRt233 <noreply@github.com>
+          Description: Compatibility package satisfying linux-firmware dependency on Debian
+          FW_EOF
+          dpkg-deb --build /tmp/linux-firmware-compat /tmp/linux-firmware-compat.deb
+          dpkg -i /tmp/linux-firmware-compat.deb
+          rm -rf /tmp/linux-firmware-compat /tmp/linux-firmware-compat.deb
           apt install -y xiaomi-nabu-alsa xiaomi-nabu-firmware
           apt install -y hexagonrpcd libssc iio-sensor-proxy
           apt install -y nabu-tablet-mode nabu-autobrightness nabu-torch nabu-pmac camera-studio
