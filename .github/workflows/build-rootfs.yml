@@ -10,7 +10,7 @@ on:
       desktop_package:
         description: 'Desktop metapackage (or none for CLI only)'
         required: true
-        default: 'gnome-core'
+        default: 'kde-plasma-desktop'
       extra_packages:
         description: 'Additional packages to install'
         required: false
@@ -192,7 +192,11 @@ jobs:
             echo "ERROR: an Ubuntu NVIDIA kernel was pulled in as a v4l2loopback-dkms provider" >&2
             exit 1
           fi
-          apt install -y gnome-software || echo "WARNING: optional gnome-software packages failed" >&2
+          if [[ "$DESKTOP_PKG" == *kde* || "$DESKTOP_PKG" == *plasma* ]]; then
+            apt install -y plasma-discover plasma-nm || echo "WARNING: optional plasma packages failed" >&2
+          elif [[ "$DESKTOP_PKG" == *gnome* ]]; then
+            apt install -y gnome-software || echo "WARNING: optional gnome-software packages failed" >&2
+          fi
           # Pick the newest non-dbg kernel the nabu repo currently publishes.
           # Do not hardcode a kernel series: a future 7.4/7.5 upload is picked up
           # without touching this file. The repo-origin filter keeps an Ubuntu
