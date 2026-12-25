@@ -177,7 +177,7 @@ jobs:
           dpkg-deb --build /tmp/linux-firmware-compat /tmp/linux-firmware-compat.deb
           dpkg -i /tmp/linux-firmware-compat.deb
           rm -rf /tmp/linux-firmware-compat /tmp/linux-firmware-compat.deb
-          apt install -y firmware-atheros xiaomi-nabu-alsa xiaomi-nabu-firmware
+          apt install -y firmware-atheros firmware-cirrus xiaomi-nabu-alsa xiaomi-nabu-firmware
           apt install -y hexagonrpcd libssc iio-sensor-proxy
           apt install -y nabu-tablet-mode nabu-autobrightness nabu-torch nabu-pmac camera-studio
           apt install -y iris-vaapi
@@ -193,7 +193,7 @@ jobs:
             exit 1
           fi
           if [[ "$DESKTOP_PKG" == *kde* || "$DESKTOP_PKG" == *plasma* ]]; then
-            apt install -y plasma-discover plasma-nm maliit-keyboard || echo "WARNING: optional plasma packages failed" >&2
+            apt install -y plasma-discover plasma-nm plasma-keyboard fcitx5 fcitx5-chinese-addons fcitx5-rime fcitx5-config-qt fcitx5-frontend-qt6 fcitx5-frontend-qt5 fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 || echo "WARNING: optional plasma/fcitx5 packages failed" >&2
           elif [[ "$DESKTOP_PKG" == *gnome* ]]; then
             apt install -y gnome-software || echo "WARNING: optional gnome-software packages failed" >&2
           fi
@@ -253,6 +253,14 @@ jobs:
           rm -rf /lib/firmware/{intel,nvidia,amdgpu,mediatek,radeon,brcm,ti-connectivity,i915,mrvl} 2>/dev/null || true
           apt clean
           rm -rf /var/lib/apt/lists/*
+
+          # Fix iio-sensor-proxy rules: enable ssc-accel and restrict to SLPI (sdsp)
+          if [ -f /usr/lib/udev/rules.d/80-iio-sensor-proxy.rules ]; then
+            sed -i 's/KERNEL=="fastrpc-adsp\*", ENV{IIO_SENSOR_PROXY_TYPE}+=.*/KERNEL=="fastrpc-adsp*", ENV{IIO_SENSOR_PROXY_TYPE}+=""/' /usr/lib/udev/rules.d/80-iio-sensor-proxy.rules
+            sed -i 's/KERNEL=="fastrpc-sdsp\*", ENV{IIO_SENSOR_PROXY_TYPE}+=.*/KERNEL=="fastrpc-sdsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel ssc-light ssc-compass ssc-proximity"/' /usr/lib/udev/rules.d/80-iio-sensor-proxy.rules
+          fi
+          echo 'SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", GROUP="video", MODE="0660"' > /etc/udev/rules.d/60-i2c-video.rules
+          systemctl disable smartmontools.service 2>/dev/null || true
 
           # Enable hardware services
           systemctl enable bluetooth || true

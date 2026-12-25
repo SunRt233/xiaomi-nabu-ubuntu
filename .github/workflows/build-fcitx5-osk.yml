@@ -1,0 +1,63 @@
+name: Build fcitx5-osk Debian arm64 Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'fcitx5-osk git ref/tag/branch'
+        required: true
+        default: 'main'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: debian:sid
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git cmake make ninja-build gcc g++ pkg-config \
+            libssl-dev libdbus-1-dev libwayland-dev libxkbcommon-dev libfontconfig1-dev \
+            libfreetype-dev libexpat1-dev dpkg-dev
+
+      - name: Install Rust stable toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Clone fcitx5-osk
+        run: |
+          git clone --depth 1 --branch "${{ github.event.inputs.ref }}" https://github.com/fortime/fcitx5-osk.git src
+
+      - name: Configure and build with CMake + Cargo
+        run: |
+          cmake -B build -S src -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+
+      - name: Package as .deb
+        run: |
+          DESTDIR="$(pwd)/pkgroot" cmake --install build
+          VER=$(grep -m1 '^version = ' src/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          mkdir -p pkgroot/DEBIAN
+          cat <<EOF > pkgroot/DEBIAN/control
+          Package: fcitx5-osk
+          Version: ${VER}-1nabu1
+          Section: utils
+          Priority: optional
+          Architecture: arm64
+          Depends: libc6, libgcc-s1, fcitx5
+          Maintainer: SunRt233 <noreply@github.com>
+          Description: On-screen keyboard for Fcitx 5 (KWin Wayland)
+           Built from https://github.com/fortime/fcitx5-osk for Debian sid arm64.
+          EOF
+          dpkg-deb --build --root-owner-group pkgroot "fcitx5-osk_${VER}-1nabu1_arm64.deb"
+          ls -lh "fcitx5-osk_${VER}-1nabu1_arm64.deb"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: fcitx5-osk-arm64-deb
+          path: fcitx5-osk_*_arm64.deb
+          retention-days: 90
