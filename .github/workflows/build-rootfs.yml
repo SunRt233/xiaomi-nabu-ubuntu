@@ -186,7 +186,7 @@ jobs:
           # The Ubuntu linux-image-*-nvidia packages also "Provide" this
           # dependency; if APT picks one, the UKI hook creates an unbootable
           # EFI/Ubuntu/*-nvidia.efi entry with no nabu DTB.
-          apt install -y --no-install-recommends v4l2loopback-dkms
+          apt install -y --no-install-recommends build-essential v4l2loopback-dkms
           apt install -y camera-bridge
           if dpkg -l 'linux-image-*nvidia*' 2>/dev/null | grep -q '^ii'; then
             echo "ERROR: an Ubuntu NVIDIA kernel was pulled in as a v4l2loopback-dkms provider" >&2
