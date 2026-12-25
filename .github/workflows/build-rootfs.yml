@@ -200,7 +200,7 @@ jobs:
           # avoids shipping ~80MB of debug symbols.
           KERNEL_VER=\$(apt-cache madison \$(apt-cache pkgnames 'linux-image-' | grep -v -- '-dbg\$') 2>/dev/null | grep 'Kumar-Jy/nabu-pkgs' | cut -d'|' -f1 | tr -d ' ' | sed 's/^linux-image-//' | sort -V | tail -n1)
           [ -n "\$KERNEL_VER" ] || { echo "ERROR: no linux-image package found in the nabu repo" >&2; exit 1; }
-          apt install -y "linux-image-\$KERNEL_VER" "linux-headers-\$KERNEL_VER"
+          apt install -y "linux-image-\$KERNEL_VER" "linux-headers-\$KERNEL_VER" || { cat /var/lib/dkms/v4l2loopback/*/build/make.log 2>/dev/null || true; exit 1; }
           apt install -y systemd-zram-generator network-manager
           if [ -n "$EXTRA_PACKAGES" ]; then apt install -y $EXTRA_PACKAGES; fi
           apt --fix-broken install -y
