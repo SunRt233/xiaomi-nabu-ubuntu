@@ -177,7 +177,7 @@ jobs:
           dpkg-deb --build /tmp/linux-firmware-compat /tmp/linux-firmware-compat.deb
           dpkg -i /tmp/linux-firmware-compat.deb
           rm -rf /tmp/linux-firmware-compat /tmp/linux-firmware-compat.deb
-          apt install -y xiaomi-nabu-alsa xiaomi-nabu-firmware
+          apt install -y firmware-atheros xiaomi-nabu-alsa xiaomi-nabu-firmware
           apt install -y hexagonrpcd libssc iio-sensor-proxy
           apt install -y nabu-tablet-mode nabu-autobrightness nabu-torch nabu-pmac camera-studio
           apt install -y iris-vaapi
