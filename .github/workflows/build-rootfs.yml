@@ -1,12 +1,16 @@
-name: Build Ubuntu Installer for Xiaomi Pad 5 (nabu)
+name: Build Debian Sid Installer for Xiaomi Pad 5 (nabu)
 
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Ubuntu Version'
+      suite:
+        description: 'Debian Suite'
         required: true
-        default: '26.04'
+        default: 'sid'
+      desktop_package:
+        description: 'Desktop metapackage (or none for CLI only)'
+        required: true
+        default: 'gnome-core'
       extra_packages:
         description: 'Additional packages to install'
         required: false
@@ -14,7 +18,7 @@ on:
       trigger_release:
         description: 'Also create/update GitHub release after build'
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: write
@@ -33,43 +37,28 @@ jobs:
       - name: Install Build Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y wget xz-utils coreutils curl e2fsprogs dosfstools zip pigz git
+          sudo apt-get install -y wget xz-utils coreutils curl e2fsprogs dosfstools zip pigz git debootstrap debian-archive-keyring
 
       - name: Create RootFS Image
         run: |
-          VERSION="${{ github.event.inputs.version }}"
+          SUITE="${{ github.event.inputs.suite }}"
+          DESKTOP_PKG="${{ github.event.inputs.desktop_package }}"
           EXTRA_PACKAGES="${{ github.event.inputs.extra_packages }}"
           
           # Create and format image
           truncate -s 12G rootfs.img
-          mkfs.ext4 -L ubuntu-root rootfs.img
+          mkfs.ext4 -L debian-root rootfs.img
           mkdir -p rootdir
           sudo mount -o loop rootfs.img rootdir
 
-          # Download and Extract Ubuntu Base
-          # Pin the tarball to the release directory and verify it against the
-          # SHA256SUMS published there. The old beta fallback silently fetched a
-          # different (and now nonexistent) image when a release disappeared.
-          BASE_DIR="https://cdimage.ubuntu.com/ubuntu-base/releases/$VERSION/release"
-          BASE_TARBALL="ubuntu-base-$VERSION-base-arm64.tar.gz"
-          BASE_URL="$BASE_DIR/$BASE_TARBALL"
+          # Bootstrap Debian arm64 rootfs
+          sudo debootstrap --arch=arm64 --variant=minbase \
+            --include=locales,ca-certificates,gnupg,sudo,curl,systemd-sysv,dbus,apt-utils \
+            "$SUITE" rootdir https://deb.debian.org/debian
 
-          curl -fsSL "$BASE_DIR/SHA256SUMS" -o ubuntu-base.SHA256SUMS
-          EXPECTED_SHA=$(awk -v f="$BASE_TARBALL" '{n=$2; sub(/^\*/,"",n)} n==f {print $1}' ubuntu-base.SHA256SUMS)
-          if [ -z "$EXPECTED_SHA" ]; then
-            echo "ERROR: $BASE_TARBALL is not listed in $BASE_DIR/SHA256SUMS" >&2
-            exit 1
-          fi
-
-          curl -fL --retry 3 --retry-delay 5 "$BASE_URL" -o ubuntu-base.tar.gz
-          ACTUAL_SHA=$(sha256sum ubuntu-base.tar.gz | awk '{print $1}')
-          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-            echo "ERROR: checksum mismatch for $BASE_TARBALL" >&2
-            echo "  expected: $EXPECTED_SHA" >&2
-            echo "  actual:   $ACTUAL_SHA" >&2
-            exit 1
-          fi
-          sudo tar xzf ubuntu-base.tar.gz -C rootdir
+          cat <<EOF | sudo tee rootdir/etc/apt/sources.list
+          deb https://deb.debian.org/debian $SUITE main contrib non-free non-free-firmware
+          EOF
 
           # Setup Config Files & Fixes
           sudo mkdir -p rootdir/var/lib/gdm3/.config
@@ -188,7 +177,7 @@ jobs:
             echo "ERROR: an Ubuntu NVIDIA kernel was pulled in as a v4l2loopback-dkms provider" >&2
             exit 1
           fi
-          apt install -y gnome-software gnome-software-plugin-snap || echo "WARNING: optional gnome-software packages failed" >&2
+          apt install -y gnome-software || echo "WARNING: optional gnome-software packages failed" >&2
           # Pick the newest non-dbg kernel the nabu repo currently publishes.
           # Do not hardcode a kernel series: a future 7.4/7.5 upload is picked up
           # without touching this file. The repo-origin filter keeps an Ubuntu
@@ -197,11 +186,13 @@ jobs:
           KERNEL_VER=\$(apt-cache madison \$(apt-cache pkgnames 'linux-image-' | grep -v -- '-dbg\$') 2>/dev/null | grep 'Kumar-Jy/nabu-pkgs' | cut -d'|' -f1 | tr -d ' ' | sed 's/^linux-image-//' | sort -V | tail -n1)
           [ -n "\$KERNEL_VER" ] || { echo "ERROR: no linux-image package found in the nabu repo" >&2; exit 1; }
           apt install -y "linux-image-\$KERNEL_VER" "linux-headers-\$KERNEL_VER"
-          apt install -y zram-config
+          apt install -y systemd-zram-generator network-manager
           if [ -n "$EXTRA_PACKAGES" ]; then apt install -y $EXTRA_PACKAGES; fi
           apt --fix-broken install -y
           
-          apt install -y ubuntu-desktop
+          if [ "$DESKTOP_PKG" != "none" ] && [ -n "$DESKTOP_PKG" ]; then
+            apt install -y "$DESKTOP_PKG"
+          fi
           apt --fix-broken install -y
           apt upgrade -y
           apt --fix-broken install -y
@@ -232,12 +223,11 @@ jobs:
           # never take effect, and do not patch ConditionKernelVersion on a unit
           # that is masked anyway.
           systemctl mask pd-mapper.service 2>/dev/null || true
-          if [ -f /usr/bin/init-zram-swapping ]; then
-            sed -i '/^totalmem/ s/^/#/' /usr/bin/init-zram-swapping
-            sed -i '/^mem/ s/.*/#&\nmem=4GiB/' /usr/bin/init-zram-swapping
-          else
-            echo "WARNING: /usr/bin/init-zram-swapping missing; zram sizing left at default" >&2
-          fi
+          cat <<ZRAM_EOF > /etc/systemd/zram-generator.conf
+          [zram0]
+          zram-size = min(ram, 4096)
+          compression-algorithm = zstd
+          ZRAM_EOF
 
           # Clean up unused non-Qualcomm firmware blobs and apt cache to reduce rootfs size.
           # 'cirrus' is intentionally kept: it carries the CS35L41 speaker-amp firmware.
@@ -264,7 +254,9 @@ jobs:
                      "linux-image-\$KERNEL_VER"; do
             dpkg -s "\$pkg" >/dev/null 2>&1 || { echo "ERROR: required package \$pkg is not installed" >&2; exit 1; }
           done
-          dpkg -s ubuntu-desktop >/dev/null 2>&1 || { echo "ERROR: ubuntu-desktop is not installed" >&2; exit 1; }
+          if [ "$DESKTOP_PKG" != "none" ] && [ -n "$DESKTOP_PKG" ]; then
+            dpkg -s "$DESKTOP_PKG" >/dev/null 2>&1 || { echo "ERROR: $DESKTOP_PKG is not installed" >&2; exit 1; }
+          fi
           EOF
 
           # fstab (keeping commented lines)
