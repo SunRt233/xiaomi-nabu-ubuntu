@@ -193,7 +193,7 @@ jobs:
             exit 1
           fi
           if [[ "$DESKTOP_PKG" == *kde* || "$DESKTOP_PKG" == *plasma* ]]; then
-            apt install -y plasma-discover plasma-nm || echo "WARNING: optional plasma packages failed" >&2
+            apt install -y plasma-discover plasma-nm maliit-keyboard || echo "WARNING: optional plasma packages failed" >&2
           elif [[ "$DESKTOP_PKG" == *gnome* ]]; then
             apt install -y gnome-software || echo "WARNING: optional gnome-software packages failed" >&2
           fi
